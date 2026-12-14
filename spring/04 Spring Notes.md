@@ -1,6 +1,6 @@
 ## JDBC 
 
-<img src="images/jdbc.png" width="90%" height="90%">
+<img src="images/jdbc.png" width="70%" height="70%">
 
 JDBC provides `Interfaces` that are implemented by `Drivers` that define how to connect with database.  
 Different drivers that ensure:   
@@ -99,7 +99,7 @@ These are the functionality that dosent change and scales horizontally, the boil
 The first part is handled automatically, that leads to spring JDBC from Raw JDBC. The Spring JDBC uses Template Design pattern.
 it reduces the complexity of using a system, it wraps around the complex way of using a system into simple way.
 
-<img src="images/template_pattern.png" width="90%" height="90%">
+<img src="images/template_pattern.png" width="70%" height="70%">
 
 The user need not worry about order of m1, m2, m3, m4 and calling them, the wrapper makes that easy for client to interact, The intent is wrapping the difficiulty of system into simple wrapper.
 
@@ -111,7 +111,7 @@ connections, Spring JDBC uses Connection Pool named HikariCp and Database connec
 * The url, username and password are read from `application.properties` application level as connection is not actually established and destroyed repeatedly, it is maintained by a pool. 
 * DataSource 
 
-<img src="images/datasource.png" width="90%" height="90%">
+<img src="images/datasource.png" width="70%" height="70%">
 
 The actual implementation of DataSource is provided by Spring and the object is created and managed in IOC container making it a bean. the implementation is `HikariDataSource`
 
