@@ -99,17 +99,25 @@ These are the functionality that dosent change and scales horizontally, the boil
 The first part is handled automatically, that leads to spring JDBC from Raw JDBC. The Spring JDBC uses Template Design pattern.
 it reduces the complexity of using a system, it wraps around the complex way of using a system into simple way.
 
+
+## Spring JDBC
+
+jdbcTemplate class is like a template pattern over raw jdbc and provides query, queryForObject and update similar to raw JDBC. for previous methods like execute, executeQuery and executeUpdate.    
+
 <img src="images/template_pattern.png" width="70%" height="70%">
 
 The user need not worry about order of m1, m2, m3, m4 and calling them, the wrapper makes that easy for client to interact, The intent is wrapping the difficiulty of system into simple wrapper.
 
+
+### Usage of DataSource Interface by Spring JDBC
+
+Spring JDBC uses implementation of Datasource interface i.e HikariDataSource through that it can borrow the connections from the connection pool. 
 
 ### DataSource Interface
 
 * The way used by `DriverManager` class is establishing a connection and using it and closing it, is expensive, eg: an application can handle 10K requests but the database cannot have that many active
 connections, Spring JDBC uses Connection Pool named HikariCp and Database connections are borrowed from and given back with help of DataSource Interface.   
 * The url, username and password are read from `application.properties` application level as connection is not actually established and destroyed repeatedly, it is maintained by a pool. 
-* DataSource 
 
 <img src="images/datasource.png" width="70%" height="70%">
 
@@ -126,56 +134,48 @@ The actual implementation of DataSource is provided by Spring and the object is 
 
 ### Spring JDBC Template Methods
 
-1. `update()` - Similar to executeUpdate() in JDBC, Create/update/delete
-2. `query()`  - Similar to executeQuery() in JDBC, Reading purpose, Select Statement
-3. `queryForObject()` - similar to query but only returns one row.
+1. `update()` - Similar to `executeUpdate()` in JDBC, Create/update/delete, returns `int` rows affected count
+2. `query()`  - Similar to `executeQuery()` in JDBC, Reading purpose, Select Statement, returns `List<T>` commonly.
+3. `queryForObject()` - similar to `query()` but it expects one row and only returns one row.
 
 ### Code of Spring JDBC and Mapper Interface
 
 ```java
-    //private StudentRowMapper studentRowMapper = new StudentRowMapper();
-    private RowMapper<Student> rowMapper =
-            new BeanPropertyRowMapper<>(Student.class); // insted of defining a mapper.
+  @Repository
+public class StudentDao {
 
-// Query that returns rows affected. update()
-public void createStudent(Student student) {
-        String sql = """ INSERT INTO students(name, email, age)
-                         VALUES(?, ?, ?) """;
+    private final JdbcTemplate jdbcTemplate;
 
-        int rowAffected = jdbcTemplate.update(sql,
+    // Automatic mapping: DB columns → Student properties
+    private final RowMapper<Student> rowMapper =
+            new BeanPropertyRowMapper<>(Student.class);
+
+    public StudentDao(JdbcTemplate jdbcTemplate) {
+        this.jdbcTemplate = jdbcTemplate;
+    }
+
+    // INSERT
+    public void createStudent(Student student) {
+        String sql = "INSERT INTO students(name, email, age) VALUES(?, ?, ?)";
+
+        int rows = jdbcTemplate.update(sql,
                 student.getName(), student.getEmail(), student.getAge());
 
-        if(rowAffected == 1) System.out.println("Create Student successful");
-        else  System.out.println("Create Student failed");
+        System.out.println(rows == 1 ? "Success" : "Failed");
     }
 
-// When Reading someting the format is, `Select`
-public Student getStudentById(Long id) {
-        String sql = """ SELECT id, name, email, age FROM students WHERE id = ? """;
-        return jdbcTemplate.queryForObject(sql,
-                rowMapper,
-                id);
+    // SELECT one row
+    public Student getStudentById(Long id) {
+        String sql = "SELECT id, name, email, age FROM students WHERE id = ?";
+        return jdbcTemplate.queryForObject(sql, rowMapper, id);
     }
 
-    public List<Student> getStudent() {
-        String sql = """SELECT id, name, email, age FROM students""";
-        List<Student> students = jdbcTemplate.query(
-                sql, rowMapper);
-        return students;
+    // SELECT multiple rows
+    public List<Student> getStudents() {
+        String sql = "SELECT id, name, email, age FROM students";
+        return jdbcTemplate.query(sql, rowMapper);
     }
-
-// Row Mapper
-public class StudentRowMapper implements RowMapper<Student> {
-    @Override
-    public Student mapRow(ResultSet rs, int rowNum) throws SQLException {
-        Student student = new Student();
-        student.setId(rs.getLong("id"));
-        student.setName(rs.getString("name"));
-        student.setEmail(rs.getString("email"));
-        student.setAge(rs.getInt("age"));
-        return student;
-    }
-} 
+}
 ```
 
 ### Hirarchy of important Exceptions 
@@ -190,4 +190,115 @@ Throwable
         ├── EmptyResultDataAccessException   // Nothing Found
         ├── IncorrectResultSizeDataAccessException   // Incorrect result found, say expected a row, got a list etc.
         └── CannotGetJdbcConnectionException   // Unable to obtain a connection 
+```
+
+
+###  Hibernate
+
+* Flow of Hibernate is: `EntityManager` (JPA Interface implemented by Hibernate) -> `Raw JDBC` -> ... -> `DB` 
+* More higher level of abstraction, Here we get EntityManager class, gives some methods like 
+  - find(), persist() (similar to save), remove() etc.
+*  Here in Hibernate as this is an ORM, it generates queries and maps the Java Object to DB rows, (Object to relation mapping)    
+* Tight coupling on SQL queries and Reducing The manual transition of Mapping from object to Relation, (i.e What ORM does)
+
+### Responsibilities of ORM
+* Mapping MetaData
+* SQL Generation and Parameter Binding (i.e filling up of `?` in sql query)
+* Mapping of result set, and overall Relationship management (The foriegn Keys etc)
+
+### JPA Jakarta Persisitence API Contract
+* EntityManager
+* Entity
+* Id
+* EntityManagerFactory
+* PersistenceContext
+
+The real implementation is provided by Hibernate, i.e it fulfills the contract of JPA i.e its ideology, rules etc and its also an ORM.    
+
+**Schema Generation** we use `spring.jpa.hibernate.ddl-auto=` and we have 
+- create: Creates the schema every time the application starts and drops the old schema.
+- update: Creation is done once and further updates are performed
+- validate: validate The entities (Java) with the database schema. (No creation and no insertion)
+- create-drop: similar to create but when app closes it drops the schema, unlike create which drops when app restarts not upon closing.
+
+### @PersistenceContext upon Entity manager 
+```java
+@Repository
+  public class StudentPersistenceRepository {
+   @PersistenceContext
+   private EntityManager entityManager;
+
+   public void persist(Student student) {
+     entityManager.persist(student);
+   }
+   public Student findById(Long id) {
+     return entityManager.find(Student.class, id);
+   }
+   public void remove(Student student) {
+     entityManager.remove(student);
+   }
+}
+```
+Here this `PersistenceContext` annotation is used for Indication for spring
+* That annotation insted of injecting the EntityManager to all the threads which can cause race condition, it injects a proxy to repository and all threads that interact through proxy and it delegates to  EntityManager and it decides what the final query should be, insted of updating there itself in each thread and causing race condition !
+* so that it uses proxies to intercept for methods persist(), find() etc. and Thread-safety as above.
+
+### Annotations in JPA - Hibernate
+
+* @Transient - Fields that are not included in Object to DB mapping 
+* @Enumrated(EnumType.String) - For Enum we place this
+* @Convert(BooleanToYesNoConverter.class)
+
+* @Column( 
+ name = "student_name",    
+ nullable = false,     
+ unique = false,     
+ length = 100,    
+ insertable = true,    
+ updatable = true       
+)          
+For Fields we have Column annotation this contains metadata.
+
+## Storing of Unrelated fields 
+@Embedded 
+@Embeddable
+
+Instead of unrealted fields we place them this way:
+```java
+@Entity
+@Table(name = "students")
+public class Student {
+   @Id
+   @GeneratedValue(strategy = GenerationType.IDENTITY)
+   private Long id;
+   private String name;
+
+   @Embedded
+   private Address address;
+}
+
+@Embeddable
+public class Address {
+   @Column(name = "address_line")
+   private String addressLine;
+   private String city;
+   private String state;
+   @Column(name = "postal_code")
+   private String postalCode;
+}
+```
+
+### How An Element Collection should be stored 
+
+this makes a seperate table:
+```java
+@ElementCollection // Tells This Collection should be converted to a table
+@CollectionTable( // Takes MetaData of the table created
+ name = "student_skills",  // Name of Table
+ joinColumns = @JoinColumn(name = "student_id") // to The Entity where it belongs i.e inside,
+                                                // The FK -> PK relation is made automatically,
+                                                // We just give name to FK row 
+)
+@Column(name = "skill") // Column of new row made 
+private Set<String> skills = new HashSet<>();
 ```
