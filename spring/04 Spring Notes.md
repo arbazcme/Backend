@@ -239,10 +239,6 @@ The real implementation is provided by Hibernate, i.e it fulfills the contract o
    }
 }
 ```
-Here this `PersistenceContext` annotation is used for Indication for spring
-* That annotation insted of injecting the EntityManager to all the threads which can cause race condition, it injects a proxy to repository and all threads that interact through proxy and it delegates to  EntityManager and it decides what the final query should be, insted of updating there itself in each thread and causing race condition !
-* so that it uses proxies to intercept for methods persist(), find() etc. and Thread-safety as above.
-
 ### Annotations in JPA - Hibernate
 
 * @Transient - Fields that are not included in Object to DB mapping 
@@ -302,3 +298,190 @@ this makes a seperate table:
 @Column(name = "skill") // Column of new row made 
 private Set<String> skills = new HashSet<>();
 ```
+
+### Hibernate Internals 
+Important classes:    
+- EntityManager
+- EntityManagerFactory
+- PersistenceContext
+- Transactions
+
+* EntityManagerFactory lifespan is entire applictions lifespan, It creates EntityManager object
+* @PersistenceContext makes sures that new EntityManager is created for each Transaction
+* New PersistenceContext and new EntityManager are created for each transaction
+
+### EntityManager
+EntityManager is not merely a class that runs database queries. It is the main JPA interface through which we interact with a persistence context.
+<img src="images/entitymanager_working.png" width="70%" height="70%">    
+It is created by EntityManagerFactory and its life span is entire application lifespan   
+<img src="images/entitymanagerfactory.png" width="70%" height="70%"> 
+
+### Persistence Context
+This is like a container, which stores the results which are queried from database, also acts like a cache within same Transaction.    
+Main purpose of this is to make the transaction threadsafe, Many threads make changes in PersistenceContext and at the end final changes are reflected in dataBase
+to reduce frequent database calls.     
+If the entity is not already available in the current persistence context, Hibernate
+may:
+1. execute a SELECT ,
+2. create a Student object from the returned row,
+3. place that object in the persistence context,
+4. begin managing its state
+
+### Core Advantages of Persistence Context
+
+<img src="images/persistence.png" width="70%" height="70%">  
+
+1. First-level cache: Avoids repeated database queries for the same entity within a transaction.
+2. Entity tracking: Keeps track of fetched Java objects (managed entities).
+3. Dirty checking: Automatically detects changes to managed entities without requiring explicit update calls.
+4. Automatic synchronization: Flushes accumulated changes to the database, generally at the end of @Trasaction func or when commit is explicitly made.
+5. Identity guarantee: Fetching the same entity multiple times returns the same Java object instance within the same Persistence Context.
+6. In-memory isolation: Each transaction typically has its own Persistence Context, avoiding accidental sharing of managed entity instances between transactions.
+
+step 6 makes it thread safe by the following   
+- Each concurrent transaction typically has its own Persistence Context and EntityManager.
+- This prevents transactions from sharing the same managed Java entity objects.
+- If they shared one Persistence Context, one transaction could see another's uncommitted in-memory changes.
+- Per thread one transaction and per Transaction one persistence context and EntityManager and Tracked entities are seperate (This line is just for better understanding)
+- if so shared i.e the persistence context, my assumption is valid that resolved results are updated and db cannot figure out how to concurrency control because there is one resolved transaction which is already corrupted by race conditions on java thread level.
+
+
+### Layer of Hibernate and Spring JPA
+Hibernate is standalone with classes of session and SessionFactory and when spring made it official ORM framework new classes like EntityManager and EntitymanagerFactory were extended
+
+<img src="images/hibernate_internal.png" width="70%" height="70%">  
+
+For example of @Transaction internal working in hibernate is, The hibernate code is placed inside a proxy i.e an aspect and pointcut expression can target all the classes with @Transactional
+The decorator or proxy pattern like thing      
+
+<img src="images/transactional.png" width="70%" height="70%">  
+
+Lifecycle of EntityManager, whenever EntityManager is created and active after then persistence context is active, it can flush() -> accumulated changes to db without commit or commit() -> flush + commit and when ending of a transaction the entitymanager and persistence context are destroyed.
+
+<img src="images/entitymanager_lifecycle.png" width="70%" height="70%">  
+
+### @PersistenceContext 
+
+This tells spring to insert a EntityManager Proxy into any service bean as Repository beans are singleton (all are by default) we cannot directly insert EntityManager as a bean which is not thread safe.(simply many threads cannot share a single entity manager (i.e many transactions sharing their tracked entities)).
+
+**What Happens when a transaction is initiated**         
+when we consider a Transaction, regarding all the service level classes requiring entity manager, A shared proxy is autowired for all service beans. they delegate to entity manager.
+as EntityManager is only created whenever a Transaction is initiated, we cannot make it prehand so thats the reason we insert shared proxy insted of inserting entity manager in service beans when we consider a single thread.
+
+
+when considering many threads, different entitymanager are created for each transactions and seperate persistenceContext so that isolation is achieved in java thread level between transactions.
+
+```text
+Singleton Repository
+    │
+    ▼  Because of @PersistenceContext
+Shared EntityManager Proxy
+    │
+    │ routes the call
+    ▼
+Transaction-associated EntityManager
+    │
+    ▼
+Persistence Context
+```
+
+### Why @Transactional in service, why not in repository
+* A repository method often represents one database action. A business operation may involve several repository calls.
+* If each repository method had an independent transaction, part of the business operation could commit while a later part failed.
+* The service layer is normally the better transaction boundary because it represents the complete business use case.
+
+### Entity Lifecycle
+When ever you mark a class with @Entity its life cycle will be in 4 states
+- Transient
+- Managed
+- Detached
+- Removed
+<img src="images/entitylifecycle.png" width="70%" height="70%">  
+
+* Transient
+   ```java
+    Student student = new Student();
+    student.setName("Rahul");
+    student.setEmail("rahul@gmail.com");
+  ```
+  The Entity Student is created by `new` but not managed by Hibernate i.e not in persistence context, can be tracked by persist() or find(), hibernate will use the same copy when persist() is called
+* Managed : after tracked its managed.
+* Detached : Hibernate stops managing it, Its row exist in db (delete query is not scheduled)
+* removed: Hibernate stops managing it, and delete query is scheduled.Both the cases of detached and removed, changes are not dirty checked. 
+
+**so merge() is like it updates persistence context with the object (Transient,detached state)  and transaction can further update it(reference to persistence context is still there so) and finally db is updated. (assuming update happens at transaction ending)**
+
+### Methods in EntityManager 
+* find(): Look up row by ID → load into a Java object → track it (read-only unless you change fields later).
+* merge(): Take your existing Java object → find the matching row → overwrite the row's fields with your object's data → return the newly tracked object (while leaving your original input object untracked).
+* Persist(): untracked object will be tracked, at the end of transaction an Insert query will be scheduled for execution
+* remove(): Tracked object will be untracked, at the end Delete query will be scheduled for execution
+* flush(): all the tracked changes are executed (SQL) to the database, commit is not yet made
+* refresh(): Tracked Object is updated with what is there in database,  existing changes which are yet to make for the object are discarded.
+
+### Simple Table
+
+| Method | Direction of Data | What Happens to Tracking? | SQL Triggered |
+| :--- | :--- | :--- | :--- |
+| **`persist()`** | Java Object → DB | Untracked (New) → **Tracked** | `INSERT` (at commit/flush) |
+| **`remove()`** | Java Object → DB | Tracked → **Removed** | `DELETE` (at commit/flush) |
+| **`flush()`** | Java Memory → DB | Stays **Tracked** | Runs pending SQL **immediately** |
+| **`refresh()`** | DB → Java Object | Stays **Tracked** | `SELECT` **immediately** |
+
+### Identity Map Principle
+```java
+first = entityManager.find(Student.class, 1L);
+Student second = entityManager.find(Student.class, 1L)
+```
+Both point to same object, assuming one persistence context. which ensures there is no conflict of 2 objects representing same row with different data.
+
+### Dirty Checking
+In Hibernate, dirty does not mean invalid or corrupted. An entity is dirty when its current managed state differs from the state Hibernate previously knew.
+Original state: name = "Rahul"   
+Current state: name = "Rohan"   
+Update() is scheduled when The state differs. there is no official update() method, this is done by hibernate
+
+### Hibernate is Transactional Write Behind
+Write Through approch means each java change -> sql is made immediately. Write behind delays syncronization which saves database bandwidth, unnecessary updates.
+
+### Flush and clear in batch processing
+```java
+// Regular way which increases persistence context size
+for (int i = 0; i < 100_000; i++) {
+   Student student = createStudent(i);
+   entityManager.persist(student);
+}
+// Batch processing
+for (int i = 0; i < 100_000; i++) {
+   Student student = createStudent(i);
+   entityManager.persist(student);
+     if ((i + 1) % 100 == 0) {
+     entityManager.flush();
+     entityManager.clear();
+     }
+}
+```
+
+### Common Misconceptions
+* “An @Entity object is automatically managed.”
+  * No. new Student() is transient until it becomes associated with a persistence
+context. 
+* “Calling a setter immediately executes an UPDATE .”
+  * No. A setter changes the Java object. Hibernate normally detects the change
+during flush.
+* “Managed means the SQL has already executed.”
+  * No. Managed describes the entity’s relationship with the persistence context.
+* “ flush() and commit() are the same.”
+  * No. Flush executes pending SQL inside the current transaction. Commit completes
+the transaction.
+* “ detach() deletes the database row.”
+  * No. It only stops the current persistence context from managing that object.
+* “ merge() makes the same detached object managed.”
+  * No. It returns a managed instance containing copied state. The supplied object
+remains detached.
+* “The first-level cache is shared across the application.”
+  * No. It belongs to a single persistence context.
+* “A singleton repository shares one physical EntityManager
+across all requests.”
+  * Normally no. Spring injects a proxy that routes calls to the transaction-associated
+EntityManager .
