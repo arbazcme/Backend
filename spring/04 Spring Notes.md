@@ -358,7 +358,7 @@ The decorator or proxy pattern like thing
 
 Lifecycle of EntityManager, whenever EntityManager is created and active after then persistence context is active, it can flush() -> accumulated changes to db without commit or commit() -> flush + commit and when ending of a transaction the entitymanager and persistence context are destroyed.
 
-<img src="images/entitymanager_lifecycle.png" width="70%" height="70%">  
+<img src="images/entitymanager_lifecycle.png" width="50%" height="50%">  
 
 ### @PersistenceContext 
 
@@ -396,7 +396,7 @@ When ever you mark a class with @Entity its life cycle will be in 4 states
 - Managed
 - Detached
 - Removed
-<img src="images/entitylifecycle.png" width="70%" height="70%">  
+<img src="images/entitylifecycle.png" width="50%" height="50%">  
 
 * Transient
    ```java
@@ -485,3 +485,75 @@ remains detached.
 across all requests.”
   * Normally no. Spring injects a proxy that routes calls to the transaction-associated
 EntityManager .
+
+
+### Spring JPA 
+
+* Unidirectional relation vs Bidirectional Relation  
+  * Between Student <-> Department, if student owns department and department has no link to student its Uni, when Student has dept object and department has connection to students then its bidirectional
+* Owning side vs Inverse side
+  * Who Actually owns is owning side and who dosent is inverse side. (1 is owning and 2 is inverse)
+  * ```java
+    // Eg 1 
+    class Student{
+      Long id;
+      String name;
+      @JoinColumn(name = "dept_id")
+      Department dept;
+    }
+    
+    // Eg 2
+    class Department{
+      Long dept_id;
+      String Dept_name;
+    }
+    // This is Unidirectional and Student is Owning side and Department is inverse side
+    ```
+  * Nullable relation vs not Nullable
+    * When In a relation FK can expect null its nullable and when its not allowed and database row must be assosiated i.e FK mapping must be done, its not nullable.
+
+
+### Clarification on BiDirectional Relation
+assume i have bidirectional relation students and dept, and i use mapping of students -> dept, when i standalone fetch dept and i try to get students, internally i start from students and execute query on them, convert to list and returned as response
+```java
+@Entity
+class Employee {
+
+    @Id
+    @GeneratedValue
+    private Long id;
+
+    @ManyToOne
+    @JoinColumn(name = "department_id")
+    private Department department;
+}
+
+@Entity
+class Department {
+
+    @Id
+    @GeneratedValue
+    private Long id;
+
+    private String name;
+
+    @OneToMany(mappedBy = "department")
+    private List<Employee> employees = new ArrayList<>();
+}
+// This mapped by tells to reuse the mapping of deparment even when standalonely I ask about employees list. 
+```
+
+### BiDirectional Relation  
+- Inserts and Deletes are read-only from inverse side.even if i store them in persistence context, only from side of @JoinColumn i can actually insert into table in all the cardinality or In ManyToMany insertion into new table.  
+
+
+### Spring JPA FAQs
+* Why should we even mention cardinality mapping, (@OneToMany..) ?
+  * the pupose of we specifiying cardinality in annotation as this dosenot even help in query , the reason is That ORM here understands the relation , what to expect in result, when we try to fetch an id that is inside another fk related table it does it and we stay in abstraction.
+  * FK mapping: Understands which side owns the relationship and where the FK/junction table is.
+  * Query generation: Knows how to retrieve associated entities when navigating relationships.
+* Explain why we can store class's object in Hibernate/JPA and why not in JDBC
+  * in JDBC we understand/handle the relation(i.e what to expect as a result),Foreign Key mapping(manual),Query writing (manual joins). in Hibernate it automatically understands the relation (what to expect by cardinality annotations), FK mapping by other entities primary key, when queried it can generate joins automatically.
+* @ManyToOne( optional = false) vs @JoinColumn(nullable = false)
+  * @ManyToOne(optional = false) → JPA relationship rule: an Employee must have a Department. The association cannot be null. used by ORM to understand relationship
+  * @JoinColumn(nullable = false) → Database column rule: department_id should have a NOT NULL constraint, uses this to create db schema, db level.
