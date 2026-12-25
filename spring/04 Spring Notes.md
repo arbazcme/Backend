@@ -346,7 +346,7 @@ step 6 makes it thread safe by the following
 - if so shared i.e the persistence context, my assumption is valid that resolved results are updated and db cannot figure out how to concurrency control because there is one resolved transaction which is already corrupted by race conditions on java thread level.
 
 
-### Layer of Hibernate and Spring JPA
+### Layer of Hibernate and JPA
 Hibernate is standalone with classes of session and SessionFactory and when spring made it official ORM framework new classes like EntityManager and EntitymanagerFactory were extended
 
 <img src="images/hibernate_internal.png" width="70%" height="70%">  
@@ -487,7 +487,7 @@ across all requests.”
 EntityManager .
 
 
-### Spring JPA 
+### JPA 
 
 * Unidirectional relation vs Bidirectional Relation  
   * Between Student <-> Department, if student owns department and department has no link to student its Uni, when Student has dept object and department has connection to students then its bidirectional
@@ -547,7 +547,7 @@ class Department {
 - Inserts and Deletes are read-only from inverse side.even if i store them in persistence context, only from side of @JoinColumn i can actually insert into table in all the cardinality or In ManyToMany insertion into new table.  
 
 
-### Spring JPA FAQs
+### JPA FAQs
 * Why should we even mention cardinality mapping, (@OneToMany..) ?
   * the pupose of we specifiying cardinality in annotation as this dosenot even help in query , the reason is That ORM here understands the relation , what to expect in result, when we try to fetch an id that is inside another fk related table it does it and we stay in abstraction.
   * FK mapping: Understands which side owns the relationship and where the FK/junction table is.
@@ -557,3 +557,54 @@ class Department {
 * @ManyToOne( optional = false) vs @JoinColumn(nullable = false)
   * @ManyToOne(optional = false) → JPA relationship rule: an Employee must have a Department. The association cannot be null. used by ORM to understand relationship
   * @JoinColumn(nullable = false) → Database column rule: department_id should have a NOT NULL constraint, uses this to create db schema, db level.
+
+
+### @MapsId
+- When There is Child and Parent Relation
+```java
+@Entity
+class Profile {
+   @Id
+   private Long id; 
+   
+   private String bio;
+   @OneToOne
+   @MapsId
+   @JoinColumn(name = "id")
+   private User user;
+}
+// who ever is created first is Parent so parent is `user` and User PK is Used as PK of Profile
+// so seperate tables are created and Fk id and and PK i.e (@Id i.e profile id) are exactly same values
+```
+This is helpful when Child i.e profile cannot exist without User.
+
+- Catch : When you insert data from postman and Fill the Id field which is auto-generated, Spring assumes its Detached insted of Transient as the field which upon null tells that its Transient and not null it assumes There might exist a row. (spring is smart enough). 
+
+### Doubts 
+
+* @MapsId Almost correct. But you still declare the id field in UserProfile.
+  * ```java 
+    @Id
+    Long id;
+    
+    @OneToOne
+    @MapsId
+    User user;
+    ```
+    Here id is used of user but field is necessary even its taken from user. @MapsId tells Hibernate to use User's PK as UserProfile's PK. You don't generate a separate ID.
+* Why should i update both the sides, say in OneToMany one side is Owning side and one is Inverse side, as the List is populated on time of requirement, query is executed and resulting rows are converted into List<students> then why updating them ?
+  * ```java
+      @Entity
+      class Department {
+          @OneToMany(mappedBy = "department", cascade = CascadeType.ALL)
+          List<Student> students;
+      }
+      
+      @Entity
+      class Student {
+          @ManyToOne
+          @JoinColumn(name = "department_id")
+          Department department;
+      } 
+    ``` 
+    Here i need not to update students list upon new student adding just updating the owning side is enough for persistence, to maintain in-memory consistency we do update both create student and update department and in List of students in department we add the new student, This is for in memory consistency.   
