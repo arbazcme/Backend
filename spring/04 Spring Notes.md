@@ -688,3 +688,7 @@ Student
 │   └── location            → LAZY
 └── other relationships     → LAZY
 ```
+Think of how hard will it be if we were in JDBC or spring JDBC level ? To make application this faster, To achive Lazy Loading how many sql Queries would be required and How easily an application can be tightly coupled of sql queries. 
+
+* Tight coupling: Application heavily depends on it, and changing or removing it can break the application.
+
