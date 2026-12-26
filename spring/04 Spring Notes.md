@@ -608,3 +608,83 @@ This is helpful when Child i.e profile cannot exist without User.
       } 
     ``` 
     Here i need not to update students list upon new student adding just updating the owning side is enough for persistence, to maintain in-memory consistency we do update both create student and update department and in List of students in department we add the new student, This is for in memory consistency.   
+
+
+### Cascade
+
+Assuming in Many cases there lies a relationship like department-student where department should contain students and without students there lies no meaning in department and This is one of the reason why cascade helps, when i add a new department all the students in the list which the new department contains should also be added.
+
+```java
+@Entity
+public class Department {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+
+    private String name;
+
+    @OneToMany(
+            mappedBy = "department"
+            cascade = CascadeType.ALL
+    )
+    private List<Student> students = new ArrayList<>();
+}
+```
+
+* when i delete department all the related students to also be deleted
+* The another problem is FK constraint, i.e students table depends on department table and you cannot directly delete department because the FK values in students would be inconsistent data then so students should be deleted first then the department, lot of manual work, thats what cascade helps in.
+
+### Fetch Types
+
+* @OneToOne	FetchType.EAGER
+* @ManyToOne	FetchType.EAGER
+* @OneToMany	FetchType.LAZY
+* @ManyToMany	FetchType.LAZY
+* @ElementCollection	FetchType.LAZY
+
+"ToOne" Defaults to Eager and Rest are Lazy.
+
+When The Fetch Type is Eager, All the entities which are reachble if we assume them like a graph, the all are loaded which Makes Database slow. Insted a proxy is inserted which internally creates the demand thus loading it on demand.
+
+Eg: If Students internally contain Department, Profile, Activities and internally department contain faculty, staff and Activities Further contain some other entities this is a huge Reachable graph. On Eager We load everything which is not usful so lazy Strategy allows to insert a proxy which is like a dummy thing and when we actually request it the required entity is loaded on demand, This is the work done by proxy.
+
+### N + 1 Problem
+
+Using Lazy is Good.The N+1 problem is when you Fetch some List of Entities (1) Root Query and as Every entity in list is lazy and if we need some other entity like student <-> department, each entity fires a db call for department which leads to N queries.
+
+The effect of this problem is reduced by Persistence context (First level Cache) if we assume same example, There lies ManyToOne relation among students and department. When We are looping through N Students and Assuming there exists 3 departments total and once they are stored in persistence context assuming only 3 calls that reach actual database, rest of all the calls get directly from the Persistence context, this reduces The effect but the underlying problem is the same.    
+
+
+as changing back to eager is global operation, We prefer Eager stragegy only where ever N+1 problem or related problem is caused and rest other places we prefer Lazy. Where One Eager Query i.e Mostly using some Joins Query is better than N queries.
+
+
+To achieve We use The FetchType as Lazy and use @EntityGraph
+```java
+@EntityGraph(attribuitePaths = {"department", "profile"})
+public void printDepartments(List<Students> students){
+
+  for(Student s : students){
+    print(s.getDepartment())
+  }
+}
+```
+
+### What does @EntityGraph does for Nested Relations
+
+defaultly, The Recursively nested are not Fetched by Eager even if Eager is mentioned in EntityGraph, eager works for the first level.
+
+We can specify which nested fields to load eagerly inside the Eagerly fetched entity. 
+```java
+@EntityGraph(attributePaths = {"department.manager"})
+List<Student> findAll();
+
+Student
+├── id, name, age           → Loaded
+├── department              → Loaded
+│   ├── id, name            → Normally loaded as entity fields
+│   ├── manager             → Loaded
+│   ├── employees           → LAZY
+│   └── location            → LAZY
+└── other relationships     → LAZY
+```
