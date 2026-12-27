@@ -1,0 +1,141 @@
+## Types of Proxies in Spring / Hibernate
+
+A **Proxy** is an intermediary object that controls access to an actual object and can perform additional operations before or during delegation.
+
+### 1. Hibernate Lazy Loading Proxy
+
+**Purpose:** Delays fetching entity data until it is actually needed.
+
+- When an entity has a `LAZY` relationship, Hibernate can provide a proxy instead of immediately fetching the associated entity.
+- The proxy initially holds the entity's identifier.
+- When a method requiring the actual entity data is invoked, the proxy intercepts the call.
+- Hibernate executes a database query and initializes the proxy with the actual entity state.
+- Subsequent accesses use the initialized entity.
+
+**Example:** Accessing `student.getDepartment().getName()` triggers fetching of Department if it hasn't been initialized.
+```java
+class Student {
+  Long id;
+  Department department; // proxy is inserted 
+  Profile profile; // proxy is inserted here
+}
+```
+### 2. Spring AOP Proxy
+
+**Purpose:** Adds additional behaviour around method execution without modifying the actual class.
+
+- Spring creates a proxy around the actual Spring bean.
+- When a method is called through the proxy, it intercepts the invocation.
+- Executes applicable advice (Before, After, Around, etc.).
+- Delegates execution to the actual target object.
+- Additional advice can execute after the target method returns.
+
+**Examples:** `@Transactional`, `@Cacheable`, method-level security, logging.
+
+**Flow:** Client → AOP Proxy → Advice/Interceptor → Actual Bean → Return.
+
+### 3. Spring @Lazy Bean Proxy
+
+**Purpose:** Delays creation of a Spring-managed bean until it is first needed.
+
+- When a bean is marked with `@Lazy`, Spring can create a proxy.
+- The proxy acts as a placeholder (can be placed in place of the actual bean).
+- The main usecase is when Eager bean Needs a Lazy bean as dependency, we insert a proxy there until it actually needs it.
+**Example:**
+```java
+@Component
+@Lazy
+class PaymentService {
+    public void pay() {}
+}
+```
+
+## Spring Data vs Spring Data JPA 
+
+Spring Data is like an umbrella term, That provides Interface that should be extended (not implemented) for persistence logic (any logic that deals with db).   
+For any data model (SQL, NOSQL etc) This provides interface.  
+
+For SQL and NoSQl its Like  
+<img src="images/spring_data_and_jpa.png" height="60%" width="60%">    
+
+Spring data is like a contract/interface that defines common Concepts Like paging, sorting, persistence, finding that is present in all the types database models,
+and when I need to proceed in sql direction, Spring JPA introduces contract/interface that are sql related (JpaRepository, JPQL, @EntityGraph),
+and Hibernate provides internal implementation.   
+```text
+So its Like Spring Data -> Spring JPA -> JPA (All of these are contracts)
+```
+### Contracts at each level
+- Spring Data: Common repository abstractions like CRUD, paging, sorting and repository patterns.
+- Spring Data JPA: Adds JPA-specific abstractions like JpaRepository, EntityGraph support, etc.
+- JPA: Defines the ORM specification and contracts like EntityManager, PersistenceContext, @Entity, JPQL.
+
+## Spring JPA 
+
+Spring JPA is what provides abstraction over JPA
+
+The JPA code looks like 
+```java
+
+class StudentRepository{
+
+    @PersistenceContext
+    public EntityManager entitymanager;
+
+    public void save(Student student){
+        entityManager.persist(student);
+    }
+    public void findById(Long id){
+      return entityManager.find(Student.class, id);
+    }
+}
+```
+When we look at code like this, for almost all the Repository layer its the same, The <EntityClass, PrimaryKey> is what changing and rest of all methods are same. so what spring JPA
+does is, provide abstraction further
+
+```java
+public interface StudentRepository extends JpaRepository<Student, Long>{}
+```
+This what you need, basic starter CRUD functions are already present (findById, findAll, deleteById..)  
+
+So overall this will be High Level View from the service perspective   
+<img src="images/repository_layer_.png" height="60%" width="60%">   
+Hibernate provides implementation for the methods of extended Repository (i.e here JpaRepository)
+
+### Common Problem in Both Directions  
+<img src="images/common_problems_in.png" height="60%" width="60%">   
+Even If I consider the path of spring JDBC or Spring JPA both has common problem of `Repository Boilerplatecode` That is solves by Spring Data JPA.
+
+
+## Hirarchy of Repositories In Spring JPA
+<img src="images/hirarchy_in_repository.png" height="60%" width="60%">   
+
+- `Repository` 	Marker interface, acts as a base for abstraction.
+- `CrudRepository`	Basic CRUD operations. Returns Iterable for collection results.
+- `ListCrudRepository`	Same CRUD functionality, but collection-returning methods use List instead of Iterable.
+- `PagingAndSortingRepository`	Adds pagination and sorting capabilities, Sort still uses Iteratable.
+- `ListPagingAndSortingRepository` sorting with List-based collection results.
+- `JpaRepository`	Adds JPA-specific functionality such as flushing, batch operations and JPA integration.
+
+### Why Move To List from Iteratable
+- Iteratable -> collection -> List
+- List Provides Indexed access, Direct size() and other List based method (indexOf, contains, lastIndexOf) and Direct Streams access, to reduce the overhead of conversion each time.
+
+
+## Spring JPA Responsibilities
+* Providing common crud operations
+* Providing Repository Implementation code (JPA code Abstraction via SimpleJpaRepository)
+* Deriving Queries from Method names (Query Generation Infrastructure, code which deals with how to convert)
+* Executing custom queries
+
+<img src="images/hirarchy_in_repository.png" height="60%" width="60%">   
+
+* StudentRepository proxy is created from StudentRepository Interface, that decides weather its a common function (findById etc which are from ParentInterfaces like CrudRepository.. etc) if so it uses SimpleJpaRepository which has code for common functions defined
+* As we know above EntityName and Primary key are enough for any standred methods SimpleJpaRepository has already predefined JPA code that uses entityManager
+* if its not a common function and query has to be generated from Function name it passes it to Query generation Infrastructure of spring JPA that generates JPQL query
+* If custom query (JPQL/SQL) is given the query generation step is skipped (JPQL -> SQl is done by hibernate)
+* The Control reaches to hibernate after any of these steps
+In simple Spring JPA has access to Query Generation infrastructure which generates JPQL, Generation of SQL from JPQL is part of Hibernate's Task.
+
+### How SimpleJpaRepositry looks like
+<img src="images/simpleJpaRepository.png" height="60%" width="60%">   
+
