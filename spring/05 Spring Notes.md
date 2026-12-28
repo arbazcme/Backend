@@ -125,9 +125,9 @@ Even If I consider the path of spring JDBC or Spring JPA both has common problem
 * Providing common crud operations
 * Providing Repository Implementation code (JPA code Abstraction via SimpleJpaRepository)
 * Deriving Queries from Method names (Query Generation Infrastructure, code which deals with how to convert)
-* Executing custom queries
+* Executing custom queries   
 
-<img src="images/hirarchy_in_repository.png" height="60%" width="60%">   
+<img src="images/working_of_repository.png" height="60%" width="60%">   
 
 * StudentRepository proxy is created from StudentRepository Interface, that decides weather its a common function (findById etc which are from ParentInterfaces like CrudRepository.. etc) if so it uses SimpleJpaRepository which has code for common functions defined
 * As we know above EntityName and Primary key are enough for any standred methods SimpleJpaRepository has already predefined JPA code that uses entityManager
@@ -138,4 +138,53 @@ In simple Spring JPA has access to Query Generation infrastructure which generat
 
 ### How SimpleJpaRepositry looks like
 <img src="images/simpleJpaRepository.png" height="60%" width="60%">   
+
+### How does SaveAll() work
+
+In Spring it does it simply calls save(), N times. This makes repeated interactions with persistence context and (It happens batch wise). The Persistence context is resonsible for generating the query. (The optimization happens over there)
+
+### More on Function name to query generation 
+<img src="images/query_generation_from_fn.png" height="60%" width="60%">   
+
+In complex sitiations where manual JPQL query makes more sense than very complicated function name then we can use @Query() and @param() inside the parameter list of the function inside repository
+```java
+@Query("Select s from Student s
+      where s.id = :id
+")
+Optional<Student> getStudentById(@Param("id") Long id);
+```
+
+### Way of writing JPQL queries for Joins
+* The reason from sql -> JPQl is we should have an understanding of db schema if we need to write sql, the dependency is removed and jpql depends on entitiy fields.
+* Explicit way
+  * ```jpql
+    select s from Students s
+    Join s.Department d
+    where d.active = true
+    ```
+* Implicit way
+  * ```jpql
+    select s from Students s
+    where s.department.active = true
+    ```
+  As we are storing object reference that tells Hibernate to create FK relation, same we use for making simpler joins.
+
+### Sort and Pagination
+
+pagination is used to take data in chunks format to avoild huge data queries.
+```java
+Pageable pageable = PageRequest.of( pageNumber , pageSize, Sort )
+StudentRepository.findAll(pageable)
+
+Sort sort = Sort.of(EntityField).ascending();
+```
+
+
+### Internal detail Page vs Slice
+<img src="images/page_vs_slice.png" height="60%" width="60%">   
+
+Page and slice are same but the difference is 
+Page has `getTotalElements()` and `getTotalPages()` and slice dosent.
+
+This internally require to execute one extra sql count query and if your application doesnt require these methods better to switch to Slice. 
 
