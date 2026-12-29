@@ -188,3 +188,69 @@ Page has `getTotalElements()` and `getTotalPages()` and slice dosent.
 
 This internally require to execute one extra sql count query and if your application doesnt require these methods better to switch to Slice. 
 
+
+## Transactions
+
+@Transactional is annotation used for Transaction and The entire code inside this is treated as a single unit, commits or rollback happens
+ This is hibernate code that interacts with persistence context, but the code behind @Transactional is also similar to this.
+```java 
+Session session = sessionFactory.openSession();
+Transaction tx = session.beginTransaction();
+
+try {
+    session.persist(student);
+    tx.commit();
+} catch (Exception e) {
+    tx.rollback();
+    throw e;
+} finally {
+    session.close();
+}
+```
+Purpose of this is Spring AOP uses Proxy like pattern and uses @Around advice for intercepting, These Interceptors and AOP's help in this way. 
+
+### The True difference between Interceptor and AOP's
+* Aop's are better suited at Method level, where we have entire control over targert, what should happen before, afterThrowing,afterReturning and after. This is better suited at Methods which are related to business logic like eg @Transactional
+* Interceptors are at different level, there revolve around Request, Assuming HTTP
+  * They have direct access to HttpRequestServlet and HttpResponseServlet (Req and res objects)
+  * They can control weather request should be allowed further or not.
+  * Path based matching like `addPathPatterns, excludePathPatterns` which are related to request not Methods.
+
+### Checked vs Unchecked Exceptions
+The default Transaction Rollbacks whenever there is a runtime exception, Not for checked exceptions. To explicitly specify   
+`@Transactional(rollbackFor = { SQLException.class, IOException.class })`
+
+
+### Transaction's Isolation Levels
+
+* Required - This is between the how the inner methods inside a Transaction depend on outer, Order - payment.
+   * ```java
+       @Transactional
+       public void placeOrder(Order order, Payment payment){
+         orderRepository.save(order);
+         paymentRepository.validatePayment(payment);
+       }
+      ```
+  * So based on the inner methods Required tells to use the same existing transaction created by `placeOrder` insted of creating new.(this implies sharing same entityManager and persistence context). if there is no parent transaction it creates a new transaction.
+  * using `@Transactional(propagation = Propagation.REQUIRED)` Upon Rollback of inner methods The outer transaction also rollbacks.(This is default)
+* Requires_new - Unlike Required which uses the Transaction of parent when available or creates new, this creates new Transaction in both scenarios.
+  * What happens to previous transaction when new transaction is there, the previous parent transaction is suspended/paused until this current new transaction finishes (the parent transaction doesnot commit or rollback)
+  * This `Suspened` helps a lot in visualization
+  * ```java
+      @Transactional
+       public void placeOrder(Order order, Payment payment){
+         orderRepository.save(order);
+         paymentRepository.validatePayment(payment); // assuming commits
+         Throw new RuntimeException("");
+       }
+  
+        // Inside payment
+        @Transactional(propagation = Propagation.REQUIRES_NEW)
+        public void validatePayment(Payment payment){
+          // Some operation that commits/rollbacks
+        }
+    ```
+    * Here ValidatePayment succeds even when PlaceOrder Transaction fails, why? the parent transaction is suspended and new transaction is created and it commits, later the parent transaction is resumed.
+
+<img src="images/requires_new.png" height="60%" width="60%">   
+
