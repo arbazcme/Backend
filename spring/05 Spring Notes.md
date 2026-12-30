@@ -254,3 +254,52 @@ The default Transaction Rollbacks whenever there is a runtime exception, Not for
 
 <img src="images/requires_new.png" height="60%" width="60%">   
 
+* Supports - If parent has a transaction, use the transaction and if not proceed without creating a transaction.
+   * Use case is for helper methods, It works well with parent methods, if there is a transaction it supports, and if there is not, even then proceeds without creating one.
+* Manditory - If parent has a transaction, use the transaction and if not Throw an exception.
+* Not_Supported - If parent has Transaction then suspend it and execute the method witout transaction.
+* Never - More strict than Not_supported, Throws exception when parent with exception calls it.
+* Nested - if There is a parent transaction is present it uses it, if not creates new (Same as Required) but it creates a savepoint in db (Roll back will only undo till the previous savepoint in a transaction)
+
+The savepoint is exactly where parent txn ends and child txn begins. 
+```text
+BEGIN (Parent Transaction)
+
+    op1
+    op2
+
+    SAVEPOINT S1  <-- Parent's work ends here;
+                      Nested scope starts here.
+        op3
+        op4
+    ROLLBACK TO S1
+
+    Parent continues...
+    op5
+COMMIT
+```
+
+## Isolation levels
+This comes into picture when concurrency is involved.
+
+* The Problems (Biggest/ Worst to Smaller)
+  * Dirty Read - (T2 reading the uncommited changes of T1)
+    * Problem : creates Inconsistency in database, Transaction reading uncommited values and gets commited.
+  * Non-repeatable read - (When ever we query for a row, we find a new value in it )
+     * Problem : When you are dealing with one row, and reached some conclusion i.e say about to withdraw everything, other Txn removes all and commits, as the value changed now This Txn is in inconsistent state, sometimes database can stop due to negative balance here, but there is a possibility of this.
+  * Phantom Read - ( When ever we query for some number of rows, the count of rows change each time)
+     * Problem : This is a case which deals with count of rows, Assuming some business logic where i want to reduce/add salary to employess if row count becomes x, and when I am about to, other Txn adds or removes rows, this causes prev Txn to be in inconsistent state.
+     * Because of this problem is occured in some specific cases only, and in many cases we can use this `REPEATABLE_READ` as this is rare business requirement.
+  * Seralizable : One implementation is locking of rows which one transaction deals with, The expected result is same as if Txn are serializable, althrough internally some concurrency might be achieved (when Txn are not related they can concurrently execute).
+
+The Isolation levels
+```text
+Isolation.READ_UNCOMMITTED - Dirty read (allowed), Non-repeatable read (allowed), Phantom read (allowed)
+Isolation.READ_COMMITTED   - Dirty read (Not allowed), Non-repeatable read (allowed), Phantom read (allowed)
+Isolation.REPEATABLE_READ  - Dirty read (Not allowed), Non-repeatable read (Not allowed), Phantom read (allowed)
+Isolation.SERIALIZABLE     - Dirty read (Not allowed), Non-repeatable read (Not allowed), Phantom read (Not allowed)
+```
+Althrough some times database schema avoids the problem even when isolation levels allow it, But still there is a chance of inconsistent entry entering into db, when incorrect isolation level is chosed.
+
+*  when the data fetched and another txn changing affects current txn then this is  `Non-repeatable read problem`, when the change of data dosent matters, we can use just `READ_COMMITED` (Just an example where read commited can be used).
+
