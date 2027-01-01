@@ -303,3 +303,180 @@ Althrough some times database schema avoids the problem even when isolation leve
 
 *  when the data fetched and another txn changing affects current txn then this is  `Non-repeatable read problem`, when the change of data dosent matters, we can use just `READ_COMMITED` (Just an example where read commited can be used).
 
+
+## Spring Security
+
+### Terminology
+
+* Identity
+  * Identity is concept, It means entity whose actions system wants to recognise (user, administrator, microservice, another application). It is not just a database row
+* Credentials
+  * Credentials are evidence to prove identity claim.
+* Principal
+  * Entity which is currently represented in system, (can be viewed as authenticated Identity)
+* Authorities
+  * What capabilities/actions can a principal with specific role `X` can perform. 
+  * note: Authority is not claimed i.e should not be trusted from user when he sends `role:admin` insted its Granted by Database or other operations
+* Roles
+  * Authorities are granted in form of roles. roles can have set of permissions granted.
+* Permissions
+  * Permission is able to perform specific operation.
+  * ```text 
+    ROLE_INSTRUCTOR
+       ├── COURSE_READ
+       ├── COURSE_CREATE
+       ├── COURSE_UPDATE
+       └── STUDENT_PROGRESS_READ
+    ```
+* Authentication
+  * Conceptually the authentication object will be:
+  * ```java
+      public interface Authentication {
+         Object getPrincipal();
+         Object getCredentials(); 
+         Collection<? extends GrantedAuthority> getAuthorities();
+         Object getDetails();
+         boolean isAuthenticated();
+         String getName();
+      }
+    ```
+* SecurityContext
+  * Till now context is container, i.e ( ApplicationContext, PersistenceContext) this holds the authentication object
+  * Need of wrapper
+    * Theroretically its seperation of concerns like authentication object represents user, and SecurityContext is current state of security in context (that means it can exist before actual authentication like credentials set to null and it exists).
+    * The actual problem it solves, many objects would be depending on auth object and we need to pass its reference and upon clearing it (as thread has to clear auth object as it has to go back to thread pool) we have set null to all the places weve stored it and this is error prone. if it was a wrapper , everyone would just point to wrapper and just setting wrapper.authentication to null is enough, simpler handling. (i.e  Everyone -> wrapper -> auth to Everyone -> wrapper -> null).
+* SecurityContextHolder
+  * This provides centralized access to SecurityContext,can be accessed from any function insted of passing the object.
+  *  it also clears the security context before thread is sent back to pool. (Securitycontext makes this clearing easier)
+
+
+### Multi Factor Authentication
+
+<img src="images/mfa.png" height="60%" width="60%">   
+
+There are 3 types of authentication, and for stronger authentication and for choosing MFA, choosing among different categories is required insted of choosing in same categorry, this results in strong MFA.
+
+### Stateful Authentication 
+
+<img src="images/stateful_auth.png" height="60%" width="60%">   
+Server remembers client, It maintains a state that helps in authentication of user.
+
+### Stateless Authentication
+Server doesnt remember or maintains a state, but it can authenticate based on credentials i.e signed token. and creates authentication object for every request.
+
+### Stateful vs Stateless
+Stateful versus stateless boils down to whether the server retains that context in memory between requests or reconstructs the context from scratch on the fly using only what the incoming request provides.
+
+### Self Contained token vs Opaque token
+Token which contains all the required information for any service, Opaque token is like session Id, random text that is passed to token store or another service that gives us the required object, its stateless from Server Point of view, but state is maintained in token store or another service.
+
+
+### Spring Security Auto Configuration
+
+Similar to adding any other dependency, its .jar files are present in classpath i.e inside `target/` folder. Springs auto configuration is like based on your classes and classes added from dependencies,  Beans are added in a way such that if a class X is present then all beans required for it are added via on `@ConditionalOnClass` if this class is present add the beans. and this is good practise of using `@ConditionalOnMissingBean` only when user has not defined, if so users bean is given priority.
+
+
+### SecurityAutoConfiguration and UserDetailsServiceAutoConfiguration
+
+- SecurityAutoConfiguration: Auto-config class which gives default web security setup. i.e SecurityFilterChain
+- UserDetailsServiceAutoConfiguration: Auto-config class which provides default user with his username/password which is used for application, i.e one default user is created by this and stored in memory
+- This UserDetailsServiceAC class provides implementation of UserDetailsService Interface i.e `InMemoryUserDetailsManager` that its job it to fetch. and adds
+  dummy user with randomly generated password.
+- so auto config class are triggered when they find some dependency classes in class path and executes logic
+- ```java
+  @AutoConfiguration
+  @ConditionalOnClass(UserDetailsService.class)
+  public class MySecurityAutoConfiguration {
+  
+      @Bean
+      @ConditionalOnMissingBean(UserDetailsService.class)
+      public InMemoryUserDetailsManager userDetailsService() {
+  
+          UserDetails user = User.withUsername("user")
+                  .password("{noop}12345")
+                  .roles("USER")
+                  .build();
+  
+          return new InMemoryUserDetailsManager(user);
+      }
+  }
+  ```
+
+### Session
+It is server's Identification mechanism, HTTP requests are stateless, To Identify a request from a user across multiple requests a state(key:value pair i.e JSESSIONID:...) is used. This state is session
+
+### Terminologies
+
+- Threat : Anything that can cause harm.
+- vulnerability : Weakness inside system that makes Threat possible i.e an attack.
+- Exploit: Actual method or tool used to Take advantage of vulnerability. 
+- Risk: Damage possible if Threat is converted into an attack
+
+## CSRF - Cross Site Request Forgery
+
+Name suggests, another site forging a request pretending to be You. In simple cookie
+Mechanism is there for providing ease for client (i.e Browser).   
+
+When server sets cookies into a browser, From there on whenever the client sends request
+to that specific server again, cookies are attached automatically.  
+
+This all depends on where we are sending request but we are not concerned of who initiated 
+the request. You or some XYZ website which internally sends request from user's already 
+authenticated browser which has SessionId set.  
+
+To solve this we maintain a CSRF Token seperately which is generally stored seperately not in cookies (can also be stored in cookies as well using Double Submit pattern)
+based on this token the request is accepted. This applies on state-changing requests like
+POST,PUT,PATCH,DELETE.  
+
+If SessionId itself is stored in localStorage there is no need for csrf token. There still 
+lies XSS threat.  
+
+## Double Submit Pattern
+
+* Cookies there are HttpOnly that cannot be accessable by browsers JavaScript. we send CSRF token in non-Http Cookie
+* If the browser can read it and place it into custom header its valid, because due to SOP. malicious origin script cannot read it and therefore cannot place it into custom header
+* In server side we check cookie == custom-header (csrf-cookie == custom-header)
+
+
+## XSS - Cross Site Scripting
+
+When External JS is executed inside a victim frontend application, It can send requests 
+from the application itself. Here it can access localStorage and use Cookies to its advantage
+.i.e can access CSRF Token and can use Session Id to its advantage.Stronger threat than CSRF.  
+
+Avoiding this attack is never trusting user input, i.e we never allow it to execute.  
+
+eg: like for printing we use text format insted of HTML. This avoids scripts to execute.   
+
+## SOP - Same Origin Policy 
+
+This is browser policy that prevents browser to access the response sended by another origin
+this allows request to be made, but will not allow javascript to read the response.  
+
+When Tools like postman exist, what is point of browser not allowing this ?  
+
+Tools like postman are used for request that you intend to make. Where as Browser you will
+be visiting various sites that can initiate requests and cookies are automatically sent.  
+
+when response arrives the malicious script cannot access the response due to SOP. as this 
+problem arises only when you visit websites in browser it exists as a browser policy  
+
+* SOP works together with CORS and if there is a preflight request (it sends `Options` request first which is generally used for finding what are allowed methods to a route, in preflight browser sends this to verify against SOP i.e it checks for cors header), if its a non standred request or not simple request preflight is applicable, browser can allow the request based on response of preflight request.
+
+## CORS - Cross Origin Resourse Sharing
+
+The Exception in SOP, i.e when you want to allow some origins, (Malicious origins scripts 
+would be rejected as that will not be listed) You allow some set of origins that can read
+the response, I.e Javascript in that origin is allowed to read the response.  
+
+### Why CSRF tokens when SOP exists ?
+
+* Response cannot be read but simple requests can be made (GET, POST).Non standred requests are blocked by preflight request.
+* point is not reading response it can still perform action so CSRF token exist.
+
+### When does request becomes Non Standred (Preflight will be applicable)
+
+* if it contains PUT,PATCH,DELETE Methods 
+* if it contains custom headers
+* Content type which tells type of content in current HTTP request, if its set to `application/json` or `application/xml`
+
