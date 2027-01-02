@@ -340,11 +340,12 @@ Althrough some times database schema avoids the problem even when isolation leve
          String getName();
       }
     ```
-* SecurityContext
+* Security Context
   * Till now context is container, i.e ( ApplicationContext, PersistenceContext) this holds the authentication object
   * Need of wrapper
     * Theroretically its seperation of concerns like authentication object represents user, and SecurityContext is current state of security in context (that means it can exist before actual authentication like credentials set to null and it exists).
     * The actual problem it solves, many objects would be depending on auth object and we need to pass its reference and upon clearing it (as thread has to clear auth object as it has to go back to thread pool) we have set null to all the places weve stored it and this is error prone. if it was a wrapper , everyone would just point to wrapper and just setting wrapper.authentication to null is enough, simpler handling. (i.e  Everyone -> wrapper -> auth to Everyone -> wrapper -> null).
+    * Main reason is - It separates user identity (Authentication) from execution security state (SecurityContext).So that Security context can be independent of weather user's authentication object exists or not.
 * SecurityContextHolder
   * This provides centralized access to SecurityContext,can be accessed from any function insted of passing the object.
   *  it also clears the security context before thread is sent back to pool. (Securitycontext makes this clearing easier)
@@ -479,4 +480,30 @@ the response, I.e Javascript in that origin is allowed to read the response.
 * if it contains PUT,PATCH,DELETE Methods 
 * if it contains custom headers
 * Content type which tells type of content in current HTTP request, if its set to `application/json` or `application/xml`
+
+
+### Spring Security - 2
+
+### UserDetails
+
+<img src="images/user_details.png" height="60%" width="60%">   
+
+Represents user information that spring security needs for authentication. It is loaded by UserDetailsService Interface (InMemoryUserDetaiilsManager impl)
+and AuthenticationManager 
+
+* This Interface `AuthenticationProvider` (which has various implementations like DaoAuthenticationProvider for basic auth and JwtAuthenticationProvider) calls UserDetailsService (Interface) and gets userDetails (Interface) object and varifies against Incoming request with PasswordEncoder Interface as well. returns authenticated object.
+
+### Salt and Pepper Technique
+
+<img src="images/rainbow_table.png" height="60%" width="60%">   
+* Rainbow Table: These are huge tables that contain Raw Passowrd -> Hashed value. that helps in reverse engineering the password. But salting method used in Bcrypt hashing makes using this table very expensive. as This huge table should be changed for every salt value.
+
+* This salt is random string that is concatinated with hash and stored together its purpose is to slowdown i.e Make process of computation of rainbow table expensive, this is salting method used by Bcrypt hashing algorithm.
+* This Bcrypt uses some rounds of hashing which makes it very slower than regular sha-256
+* This follows a structure `$RoundCount$Hash_value_and_salt_concatnated_at_last_x_values`
+
+* While salting makes this very expensive we have pepper, Similar to Secret in JWT we use a fixed secret that is also added with raw password then hashed. This Pepper is stored carefully. with salt and pepper its impossible to bruteforce a password. 
+
+<img src="images/salt_pepper.png" height="60%" width="60%">   
+
 
